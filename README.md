@@ -15,6 +15,8 @@ as I possibly can.
 
 ## Installing
 
+### Note:  You will need to connect your tracker to the Windows software at least in it's life to install the firmware! 
+
 Download the package for your distribution from the latest release and install it.
 Fedora:
 
