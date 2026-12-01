@@ -95,6 +95,11 @@ remove_package() {
         echo "== removing the package (pacman)"
         pacman -R --noconfirm tobii-faithful || {
             echo "pacman could not remove the package" >&2; return 1; }
+    elif command -v dpkg-query >/dev/null 2>&1 \
+            && dpkg-query -W -f='${db:Status-Abbrev}' tobii-faithful 2>/dev/null | grep -q '^ii'; then
+        echo "== removing the package (apt)"
+        DEBIAN_FRONTEND=noninteractive apt-get -y purge tobii-faithful || {
+            echo "apt could not remove the package" >&2; return 1; }
     else
         echo "== the package is not installed; cleaning up what is left"
     fi

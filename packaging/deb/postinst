@@ -1,0 +1,47 @@
+#!/bin/sh
+set -e
+
+units="tobiid.service tobii-adapter.service"
+
+udev_reload() {
+    udevadm control --reload-rules >/dev/null 2>&1 || :
+    udevadm trigger --subsystem-match=usb --attr-match=idVendor=2104 >/dev/null 2>&1 || :
+}
+
+each_session() {
+    for uid in $(loginctl list-users --no-legend 2>/dev/null | awk '{print $1}'); do
+        user="$(id -nu "$uid" 2>/dev/null)" || continue
+        systemctl is-active --quiet "user@$uid.service" || continue
+        systemctl --user --machine="$user@" daemon-reload >/dev/null 2>&1 || continue
+        "$@" "$user" || :
+    done
+}
+
+start_in() {
+    systemctl --user --machine="$1@" start $units >/dev/null 2>&1 || :
+    if systemctl --user --machine="$1@" show-environment 2>/dev/null \
+            | grep -qE '^(WAYLAND_DISPLAY|DISPLAY)='; then
+        systemd-run --user --machine="$1@" --quiet --collect \
+            --unit=tobii-tray-first-start \
+            --property=PartOf=graphical-session.target \
+            --property=After=graphical-session.target \
+            /usr/bin/tobii-tray >/dev/null 2>&1 || :
+    fi
+}
+
+restart_in() {
+    systemctl --user --machine="$1@" try-restart $units >/dev/null 2>&1 || :
+}
+
+case "$1" in
+    configure)
+        udev_reload
+        if [ -z "${2:-}" ]; then
+            systemctl --global enable $units >/dev/null 2>&1 || :
+            each_session start_in
+        else
+            each_session restart_in
+        fi
+        ;;
+esac
+exit 0

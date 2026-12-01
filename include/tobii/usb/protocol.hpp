@@ -10,6 +10,7 @@ namespace tobii::usb {
 
 inline constexpr std::uint16_t kVendorId  = 0x2104;
 inline constexpr std::uint16_t kProductId = 0x0313;
+inline constexpr std::uint16_t kInactiveProductId = 0x0102;
 inline constexpr int kVendorInterface = 0;
 inline constexpr std::uint8_t kEndpointIn  = 0x83;
 inline constexpr std::uint8_t kEndpointOut = 0x05;

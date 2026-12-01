@@ -25,6 +25,10 @@ Arch Linux, CachyOS and Garuda (bring your system up to date first, as Arch expe
     sudo pacman -Syu
     sudo pacman -U ./tobii-faithful-*.pkg.tar.zst
 
+Ubuntu 24.04 or later, Debian 13, Linux Mint 22 and Pop!_OS 24.04:
+
+    sudo apt install ./tobii-faithful-*.deb
+
 After the installation you should have a 'Faithful Tobii' tray icon (if you do not, start Faithful Tobii from the program menu) that will show you a closed
 eye (no clients) and right clicking that will offer you the option to "Open Faithful Tobii" where
 you can select your screen, calibrate and make sure that your games were detected.  It is critical that
@@ -51,6 +55,7 @@ Download the newer package and upgrade in place:
 
     sudo dnf upgrade ./tobii-faithful-*.rpm             # Fedora
     sudo pacman -U ./tobii-faithful-*.pkg.tar.zst       # Arch, CachyOS, Garuda
+    sudo apt install ./tobii-faithful-*.deb             # Ubuntu, Debian, Mint, Pop!_OS
 
 Your calibration and settings are kept. The tracker service and game adapter
 restart on their own; the tray and the settings window use the new version the
@@ -70,12 +75,12 @@ next time they start, so log out and back in, or quit and reopen them.
 | `/usr/share/tobii-faithful/models/` | face detection models |
 | `/usr/lib/udev/rules.d/60-tobii-eyetracker5.rules` | gives the logged-in user access to the tracker |
 | `/usr/lib/systemd/user/tobiid.service`, `tobii-adapter.service` | user services |
-| `/usr/lib/systemd/user-preset/80-tobii-faithful.preset` | enables those services (Fedora; on Arch the install enables them) |
+| `/usr/lib/systemd/user-preset/80-tobii-faithful.preset` | enables those services (Fedora; on Arch, Debian and Ubuntu the install enables them) |
 | `/etc/xdg/autostart/tobii-tray.desktop` | starts the tray with your session |
 | `/usr/share/applications/tobii-faithful.desktop`, icon | menu entry; starts the tray |
 | `/usr/share/applications/tobii-manager.desktop` | hidden; gives the settings window its icon |
 
-On Arch, `/usr/lib64/` is `/usr/lib/`. Your settings are kept in `~/.config/tobii-faithful/`. Removing the package
+On Arch, Debian and Ubuntu, `/usr/lib64/` is `/usr/lib/`. Your settings are kept in `~/.config/tobii-faithful/`. Removing the package
 removes everything in the table and stops the running programs; it leaves your
 settings, which you can delete by hand.
 
@@ -90,8 +95,9 @@ open the tracker's features correctly.
 
 `packaging/tobii-faithful.spec` is the spec the release RPM is built with, and
 `packaging/PKGBUILD` with `packaging/tobii-faithful.install` the Arch package,
-including what each runs when you install and remove it.
-`packaging/build-deps.sh` builds the OpenCV and ONNX Runtime both packages carry.
+and `packaging/deb/` the Debian and Ubuntu package, including what each runs
+when you install and remove it. `packaging/build-deps.sh` builds the OpenCV and
+ONNX Runtime all three packages carry.
 
 ## Licence
 

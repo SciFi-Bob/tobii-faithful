@@ -76,7 +76,7 @@ it contains are `licenses/onnxruntime-ThirdPartyNotices.txt`. Source:
 <https://github.com/microsoft/onnxruntime>.
 
 Version 1.22.0, Microsoft's unmodified prebuilt Linux x64 release. Its library
-is installed as `libonnxruntime.so.1` under `/usr/lib64/tobii-faithful/` (`/usr/lib/tobii-faithful/` on Arch), used
+is installed as `libonnxruntime.so.1` under `/usr/lib64/tobii-faithful/` (`/usr/lib/tobii-faithful/` on Arch, Debian and Ubuntu), used
 only by tobii-faithful's own programs.
 
 ## mingw-w64 runtime
@@ -88,7 +88,7 @@ Public License 2.1, with parts in the public domain; the licence texts are
 <https://www.mingw-w64.org/>.
 
 The mingw-w64 C runtime start-up code is statically linked into
-`tobii-sesp-bridge.exe`, installed under `/usr/lib64/tobii-faithful/` (`/usr/lib/tobii-faithful/` on Arch). That
+`tobii-sesp-bridge.exe`, installed under `/usr/lib64/tobii-faithful/` (`/usr/lib/tobii-faithful/` on Arch, Debian and Ubuntu). That
 executable also contains GCC runtime support code, which is covered by the GCC
 Runtime Library Exception and places no conditions on it.
 

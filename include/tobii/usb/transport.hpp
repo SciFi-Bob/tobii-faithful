@@ -40,6 +40,15 @@ public:
     virtual std::string ErrorName(int err) const = 0;
 };
 
+struct OpenFailure {
+    bool active_present = false;
+    bool inactive_present = false;
+    bool access_denied = false;
+    std::string open_error;
+};
+
+std::string DescribeOpenFailure(const OpenFailure& seen);
+
 std::unique_ptr<UsbTransport> MakeLibusbTransport();
 
 }

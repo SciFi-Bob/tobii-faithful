@@ -121,7 +121,9 @@ int main(int argc, char** argv) {
     glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
     glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
     glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+#ifdef GLFW_WAYLAND_APP_ID
     glfwWindowHintString(GLFW_WAYLAND_APP_ID, "tobii-manager");
+#endif
     glfwWindowHintString(GLFW_X11_CLASS_NAME, "tobii-manager");
     glfwWindowHintString(GLFW_X11_INSTANCE_NAME, "tobii-manager");
     if (about_only) glfwWindowHint(GLFW_RESIZABLE, GLFW_FALSE);

@@ -4,7 +4,7 @@ set -euo pipefail
 OPENCV_VERSION=4.13.0
 OPENCV_SHA256=1d40ca017ea51c533cf9fd5cbde5b5fe7ae248291ddf2af99d4c17cf8e13017d
 ORT_VERSION=1.22.0
-ORT_SHA256=8344d55f93d5bc5021ce342db50f62079daf39aaafb5d311a451846228be49b3
+ORT_SHA256=d571e63a2329baacb713f441e65ad75284de354db6e1ac435fe4bebbb417986a
 
 PREFIX="${1:?usage: build-deps.sh PREFIX}"
 WORK="$(mktemp -d)"
@@ -17,10 +17,27 @@ fetch() {
 }
 
 echo "== onnxruntime $ORT_VERSION"
-fetch "https://github.com/microsoft/onnxruntime/releases/download/v$ORT_VERSION/onnxruntime-linux-x64-$ORT_VERSION.tgz" \
-      "$ORT_SHA256" "$WORK/ort.tgz"
-mkdir -p "$PREFIX/onnxruntime"
-tar -xzf "$WORK/ort.tgz" -C "$PREFIX/onnxruntime" --strip-components=1
+fetch "https://www.nuget.org/api/v2/package/Microsoft.ML.OnnxRuntime/$ORT_VERSION" \
+      "$ORT_SHA256" "$WORK/ort.nupkg"
+mkdir -p "$WORK/ort"
+(cd "$WORK/ort" && cmake -E tar xf "$WORK/ort.nupkg" \
+    runtimes/linux-x64/native/libonnxruntime.so \
+    runtimes/linux-x64/native/libonnxruntime_providers_shared.so \
+    build/native/include LICENSE ThirdPartyNotices.txt)
+ORT="$PREFIX/onnxruntime"
+mkdir -p "$ORT/lib" "$ORT/include"
+install -m0755 "$WORK/ort/runtimes/linux-x64/native/libonnxruntime.so" \
+    "$ORT/lib/libonnxruntime.so.$ORT_VERSION"
+install -m0755 "$WORK/ort/runtimes/linux-x64/native/libonnxruntime_providers_shared.so" "$ORT/lib/"
+ln -sf "libonnxruntime.so.$ORT_VERSION" "$ORT/lib/libonnxruntime.so.1"
+ln -sf libonnxruntime.so.1 "$ORT/lib/libonnxruntime.so"
+for f in "$WORK/ort/build/native/include/"*.h "$WORK/ort/LICENSE" "$WORK/ort/ThirdPartyNotices.txt"; do
+    case "$f" in
+        *.h) dest="$ORT/include/$(basename "$f")" ;;
+        *)   dest="$ORT/$(basename "$f")" ;;
+    esac
+    tr -d '\r' < "$f" > "$dest"
+done
 
 echo "== opencv $OPENCV_VERSION (static: core imgproc imgcodecs, JPEG and PNG)"
 fetch "https://github.com/opencv/opencv/archive/refs/tags/$OPENCV_VERSION.tar.gz" \

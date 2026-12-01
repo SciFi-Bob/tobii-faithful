@@ -19,6 +19,34 @@ std::string Describe(const char* context, int err) {
     return buf;
 }
 
+OpenFailure ScanForTracker(libusb_context* ctx) {
+    OpenFailure seen;
+    libusb_device** list = nullptr;
+    const ssize_t n = libusb_get_device_list(ctx, &list);
+    for (ssize_t i = 0; i < n; ++i) {
+        libusb_device_descriptor desc{};
+        if (libusb_get_device_descriptor(list[i], &desc) != 0 || desc.idVendor != kVendorId) {
+            continue;
+        }
+        if (desc.idProduct == kInactiveProductId) {
+            seen.inactive_present = true;
+        } else if (desc.idProduct == kProductId && !seen.active_present) {
+            seen.active_present = true;
+            libusb_device_handle* probe = nullptr;
+            const int err = libusb_open(list[i], &probe);
+            if (err == 0) {
+                libusb_close(probe);
+            } else if (err == LIBUSB_ERROR_ACCESS) {
+                seen.access_denied = true;
+            } else {
+                seen.open_error = libusb_error_name(err);
+            }
+        }
+    }
+    if (list != nullptr) libusb_free_device_list(list, 1);
+    return seen;
+}
+
 class LibusbTransport final : public UsbTransport {
 public:
     ~LibusbTransport() override { Close(); }
@@ -30,7 +58,7 @@ public:
 
         handle_ = libusb_open_device_with_vid_pid(ctx_, kVendorId, kProductId);
         if (handle_ == nullptr) {
-            error = "device not found (vid 0x2104 pid 0x0313)";
+            error = DescribeOpenFailure(ScanForTracker(ctx_));
             Close();
             return false;
         }

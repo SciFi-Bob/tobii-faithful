@@ -1,0 +1,20 @@
+#!/bin/sh
+set -e
+
+units="tobiid.service tobii-adapter.service"
+
+case "$1" in
+    remove)
+        systemctl --global disable $units >/dev/null 2>&1 || :
+        for uid in $(loginctl list-users --no-legend 2>/dev/null | awk '{print $1}'); do
+            user="$(id -nu "$uid" 2>/dev/null)" || continue
+            systemctl is-active --quiet "user@$uid.service" || continue
+            systemctl --user --machine="$user@" stop $units >/dev/null 2>&1 || :
+        done
+        for p in tobii-tray tobii-manager tobii-adapter tobiid; do
+            pkill -x "$p" >/dev/null 2>&1 || :
+        done
+        pkill -f tobii-sesp-bridge.exe >/dev/null 2>&1 || :
+        ;;
+esac
+exit 0
