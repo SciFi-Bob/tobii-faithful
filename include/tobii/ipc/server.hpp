@@ -13,6 +13,7 @@ struct Client {
     bool holds_device = false;
     bool wants_diagnostics = false;
     bool is_game = false;
+    bool game_connected = false;
 };
 
 class Server {
@@ -39,6 +40,7 @@ public:
     std::size_t client_count() const { return clients_.size(); }
     std::size_t device_holders() const;
     std::size_t game_clients() const;
+    std::size_t connected_game_clients() const;
 
     const std::string& error() const { return error_; }
     const std::string& path() const { return path_; }

@@ -1,6 +1,7 @@
 #include "tobii/wine/prefix.hpp"
 
 #include <algorithm>
+#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -137,6 +138,7 @@ std::vector<Prefix> GroupByPrefix(const std::vector<ProcessInPrefix>& processes)
             int& existing_rank = pid_ranks[static_cast<std::size_t>(existing - found.begin())];
             if (rank > existing_rank) {
                 existing->pid = process.pid;
+                if (!wine_binary.empty()) existing->wine_binary = wine_binary;
                 existing_rank = rank;
             }
             existing->has_game_process = existing->has_game_process || game_process;
@@ -232,35 +234,49 @@ std::string StageForPrefix(const Prefix& prefix, const std::string& exe_path) {
 
 pid_t LaunchInPrefix(const std::string& prefix_path, const std::string& exe_path,
                      const std::vector<std::string>& args, const std::string& wine_binary,
-                     int* stdout_read) {
+                     int* stdout_read, int* stderr_read) {
     if (stdout_read != nullptr) *stdout_read = -1;
+    if (stderr_read != nullptr) *stderr_read = -1;
     if (wine_binary.empty()) return -1;
     int out[2] = {-1, -1};
+    int err[2] = {-1, -1};
     if (stdout_read != nullptr && ::pipe2(out, O_CLOEXEC) != 0) return -1;
+    if (stderr_read != nullptr && ::pipe2(err, O_CLOEXEC) != 0) {
+        if (out[0] >= 0) { ::close(out[0]); ::close(out[1]); }
+        return -1;
+    }
     const pid_t pid = ::fork();
     if (pid != 0) {
-        if (stdout_read != nullptr) {
-            ::close(out[1]);
+        const auto keep = [pid](int (&ends)[2], int* read_end) {
+            if (read_end == nullptr) return;
+            ::close(ends[1]);
             if (pid > 0) {
-                ::fcntl(out[0], F_SETFL, ::fcntl(out[0], F_GETFL) | O_NONBLOCK);
-                *stdout_read = out[0];
+                ::fcntl(ends[0], F_SETFL, ::fcntl(ends[0], F_GETFL) | O_NONBLOCK);
+                *read_end = ends[0];
             } else {
-                ::close(out[0]);
+                ::close(ends[0]);
             }
-        }
+        };
+        keep(out, stdout_read);
+        keep(err, stderr_read);
         return pid;
     }
 
     ::umask(0077);
     ::setenv("WINEPREFIX", prefix_path.c_str(), 1);
-    if (::getenv("WINEDEBUG") == nullptr) ::setenv("WINEDEBUG", "-all", 1);
+    if (::getenv("WINEDEBUG") == nullptr) ::setenv("WINEDEBUG", "-all,err+all", 1);
 
     const int null_fd = ::open("/dev/null", O_WRONLY | O_CLOEXEC);
-    if (null_fd >= 0) {
-        ::dup2(null_fd, STDERR_FILENO);
-        if (stdout_read == nullptr) ::dup2(null_fd, STDOUT_FILENO);
+    if (stdout_read != nullptr) {
+        ::dup2(out[1], STDOUT_FILENO);
+    } else if (null_fd >= 0) {
+        ::dup2(null_fd, STDOUT_FILENO);
     }
-    if (stdout_read != nullptr) ::dup2(out[1], STDOUT_FILENO);
+    if (stderr_read != nullptr) {
+        ::dup2(err[1], STDERR_FILENO);
+    } else if (null_fd >= 0) {
+        ::dup2(null_fd, STDERR_FILENO);
+    }
 
     std::vector<char*> argv;
     argv.push_back(const_cast<char*>(wine_binary.c_str()));
@@ -269,7 +285,64 @@ pid_t LaunchInPrefix(const std::string& prefix_path, const std::string& exe_path
     argv.push_back(nullptr);
 
     ::execv(wine_binary.c_str(), argv.data());
+    const char* why = ::strerrordesc_np(errno);
+    if (why == nullptr) why = "unknown error";
+    const char prefix[] = "wine: could not run ";
+    ::write(STDERR_FILENO, prefix, sizeof(prefix) - 1);
+    ::write(STDERR_FILENO, wine_binary.data(), wine_binary.size());
+    ::write(STDERR_FILENO, ": ", 2);
+    ::write(STDERR_FILENO, why, std::strlen(why));
+    ::write(STDERR_FILENO, "\n", 1);
     std::_Exit(127);
+}
+
+std::string WineComplaint(std::string_view said) {
+    const auto rank = [](std::string_view line) -> int {
+        static const char* kFatal[] = {
+            "version mismatch", "wine client error", "Server is running with",
+            "error while loading shared libraries", "cannot execute",
+            "No such file or directory",
+            "ShellExecuteEx failed", "could not be started",
+        };
+        for (const char* fatal : kFatal) {
+            if (line.find(fatal) != std::string_view::npos) return 4;
+        }
+        if (line.rfind("wine:", 0) == 0) return 3;
+        if (line.rfind("err:", 0) == 0 || line.find(":err:") != std::string_view::npos) return 2;
+        if (line.rfind("fixme:", 0) == 0 || line.find(":fixme:") != std::string_view::npos ||
+            line.find("pci id for fd") != std::string_view::npos ||
+            line.find("MESA") != std::string_view::npos) {
+            return 0;
+        }
+        return 1;
+    };
+
+    std::string_view best;
+    int best_rank = 0;
+    std::size_t pos = 0;
+    while (pos < said.size()) {
+        std::size_t end = said.find('\n', pos);
+        if (end == std::string_view::npos) end = said.size();
+        std::string_view line = said.substr(pos, end - pos);
+        pos = end + 1;
+        while (!line.empty() && (line.back() == '\r' || line.back() == ' ' || line.back() == '\t')) {
+            line.remove_suffix(1);
+        }
+        while (!line.empty() && (line.front() == ' ' || line.front() == '\t')) line.remove_prefix(1);
+        if (line.empty()) continue;
+        const int r = rank(line);
+        if (r > 0 && r >= best_rank) {
+            best = line;
+            best_rank = r;
+        }
+    }
+
+    std::string out;
+    for (const char c : best) {
+        if (out.size() >= kWineComplaintMax) break;
+        out.push_back(static_cast<unsigned char>(c) < 0x20 || c == 0x7f ? ' ' : c);
+    }
+    return out;
 }
 
 }

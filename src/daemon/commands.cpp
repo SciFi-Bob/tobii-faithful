@@ -85,12 +85,14 @@ std::string StatusLine(const CommandContext& ctx) {
     char buf[1024];
     const int written = std::snprintf(buf, sizeof(buf),
         "{\"type\":\"status\",\"version\":%d,\"device\":\"%s\",\"present\":%s,"
-        "\"clients\":%zu,\"holders\":%zu,\"game\":%s,\"fps\":%.1f,\"frames\":%llu,"
+        "\"clients\":%zu,\"holders\":%zu,\"game\":%s,\"game_connected\":%s,"
+        "\"fps\":%.1f,\"frames\":%llu,"
         "\"poses\":%llu,\"face\":%s,\"display_mm\":[%.1f,%.1f],\"display_px\":[%d,%d],"
         "\"error\":\"%s\"}\n",
         ipc::kProtocolVersion, c.device_open ? "open" : "closed",
         c.device_present ? "true" : "false",
-        c.clients, c.holders, c.games > 0 ? "true" : "false", c.fps,
+        c.clients, c.holders, c.games > 0 ? "true" : "false",
+        c.games_connected > 0 ? "true" : "false", c.fps,
         static_cast<unsigned long long>(c.frames),
         static_cast<unsigned long long>(c.poses),
         ctx.pipeline.face_tracked() ? "true" : "false",
@@ -213,6 +215,13 @@ void HandleCommand(CommandContext& ctx, const std::string& line) {
         ctx.client->holds_device = ipc::JsonBool(line, "hold", true);
         ctx.client->wants_diagnostics = ipc::JsonBool(line, "diagnostics", false);
         ctx.client->is_game = ipc::JsonBool(line, "game", false);
+        ctx.client->game_connected = false;
+        return;
+    }
+
+    if (cmd == "game_state") {
+        if (ctx.client == nullptr) return;
+        ctx.client->game_connected = ipc::JsonBool(line, "connected", false);
         return;
     }
 
@@ -222,6 +231,7 @@ void HandleCommand(CommandContext& ctx, const std::string& line) {
         ctx.client->holds_device = false;
         ctx.client->wants_diagnostics = false;
         ctx.client->is_game = false;
+        ctx.client->game_connected = false;
         return;
     }
 

@@ -17,6 +17,7 @@ struct Snapshot {
     bool gaze_valid = false;
     bool device_open = false;
     bool game = false;
+    bool game_connected = false;
     std::string last_reply;
     bool last_reply_ok = true;
 

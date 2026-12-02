@@ -161,6 +161,7 @@ void Client::HandleLine(const std::string& line) {
         Number(line, "fps", snapshot_.fps);
         snapshot_.device_open = StringField(line, "device") == "open";
         snapshot_.game = Flag(line, "game");
+        snapshot_.game_connected = Flag(line, "game_connected");
         snapshot_.error = StringField(line, "error");
         return;
     }

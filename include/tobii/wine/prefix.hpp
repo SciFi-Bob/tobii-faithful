@@ -1,6 +1,8 @@
 #pragma once
 
+#include <cstddef>
 #include <string>
+#include <string_view>
 #include <sys/types.h>
 #include <vector>
 
@@ -36,6 +38,11 @@ std::string StageForPrefix(const Prefix& prefix, const std::string& exe_path);
 pid_t LaunchInPrefix(const std::string& prefix_path, const std::string& exe_path,
                      const std::vector<std::string>& args,
                      const std::string& wine_binary,
-                     int* stdout_read = nullptr);
+                     int* stdout_read = nullptr,
+                     int* stderr_read = nullptr);
+
+inline constexpr std::size_t kWineComplaintMax = 200;
+
+std::string WineComplaint(std::string_view said);
 
 }

@@ -102,15 +102,78 @@ bool GameStillRunning(const tobii::games::Catalogue& catalogue, PrefixJudge& jud
 struct Bridge {
     pid_t pid = -1;
     int out_fd = -1;
+    int err_fd = -1;
     std::string pipe;
+    std::string wine_said;
+    std::string out_said;
 };
+
+constexpr std::size_t kWineSaidKeep = 16 * 1024;
+
+void KeepTail(std::string& text, const char* data, std::size_t n) {
+    text.append(data, n);
+    if (text.size() > kWineSaidKeep) text.erase(0, text.size() - kWineSaidKeep);
+}
+
+void DrainWineSaid(Bridge& bridge) {
+    if (bridge.err_fd < 0) return;
+    char buf[4096];
+    for (int reads = 0; reads < 16; ++reads) {
+        const ssize_t n = ::read(bridge.err_fd, buf, sizeof(buf));
+        if (n > 0) {
+            KeepTail(bridge.wine_said, buf, static_cast<std::size_t>(n));
+            continue;
+        }
+        if (n == 0 || (errno != EAGAIN && errno != EINTR)) {
+            ::close(bridge.err_fd);
+            bridge.err_fd = -1;
+        }
+        break;
+    }
+}
+
+std::string WhyItDied(Bridge& bridge) {
+    DrainWineSaid(bridge);
+    if (bridge.out_fd >= 0) {
+        char buf[4096];
+        for (ssize_t n; (n = ::read(bridge.out_fd, buf, sizeof(buf))) > 0;) {
+            KeepTail(bridge.out_said, buf, static_cast<std::size_t>(n));
+        }
+    }
+    std::string said = bridge.wine_said + "\n";
+    std::size_t pos = 0;
+    while (pos < bridge.out_said.size()) {
+        std::size_t end = bridge.out_said.find('\n', pos);
+        if (end == std::string::npos) end = bridge.out_said.size();
+        const std::string line = bridge.out_said.substr(pos, end - pos);
+        pos = end + 1;
+        if (line != "subscribed" && line != "licence") said += line + "\n";
+    }
+    return tobii::wine::WineComplaint(said);
+}
+
+void CloseBridgeFds(Bridge& bridge) {
+    if (bridge.out_fd >= 0) ::close(bridge.out_fd);
+    if (bridge.err_fd >= 0) ::close(bridge.err_fd);
+    bridge.out_fd = -1;
+    bridge.err_fd = -1;
+}
 
 void StopBridge(Bridge& bridge) {
     ::kill(bridge.pid, SIGTERM);
     int status = 0;
     ::waitpid(bridge.pid, &status, 0);
-    if (bridge.out_fd >= 0) ::close(bridge.out_fd);
-    bridge.out_fd = -1;
+    CloseBridgeFds(bridge);
+}
+
+std::string HowItEnded(int status) {
+    if (WIFEXITED(status)) return "exit status " + std::to_string(WEXITSTATUS(status));
+    if (WIFSIGNALED(status)) {
+        const char* name = ::sigabbrev_np(WTERMSIG(status));
+        return name != nullptr ? std::string("killed by SIG") + name
+                               : "killed by signal " + std::to_string(WTERMSIG(status));
+    }
+    return "status " + std::to_string(status);
 }
 
 std::string GameLabel(const std::string& name, const std::string& prefix) {
@@ -257,11 +320,22 @@ int main(int argc, char** argv) {
     std::vector<Bridge> bridges;
     int bridge_failures = 0;
     bool bridge_death_recorded = false;
+    bool start_recorded = false;
+    std::string bridge_wine;
+    std::string bridge_death_said;
+    std::string bridge_death_how;
     std::string bridge_prefix;
     double last_prefix_scan_s = 0.0;
     double last_liveness_s = 0.0;
     double bridge_up_since_s = 0.0;
     bool game_running = false;
+    bool game_connected = false;
+    bool game_connected_sent = false;
+    const auto reset_failures = [&] {
+        bridge_failures = 0;
+        bridge_death_recorded = false;
+        start_recorded = false;
+    };
     std::string game_label;
     bool gaze_recorded = false;
     bool licence_recorded = false;
@@ -306,6 +380,7 @@ int main(int argc, char** argv) {
                 const std::string sub =
                     "{\"cmd\":\"subscribe\",\"stream\":\"pose\",\"hold\":true,\"game\":true}\n";
                 ::send(daemon_fd, sub.data(), sub.size(), MSG_NOSIGNAL);
+                game_connected_sent = false;
                 subscribed = true;
                 device_info_known = false;
                 last_devinfo_try_s = 0.0;
@@ -346,6 +421,7 @@ int main(int argc, char** argv) {
                         bridge_prefix.clear();
                         bridge_up_since_s = 0.0;
                         game_running = false;
+                        reset_failures();
                         game_axes = tobii::games::kAllAxes;
                         tobii::eventlog::Record("Game " + game_label + " disabled");
                     } else {
@@ -420,7 +496,7 @@ int main(int argc, char** argv) {
                     Bridge bridge;
                     bridge.pid = tobii::wine::LaunchInPrefix(prefix.path, bridge_exe,
                                                              instance.args, prefix.wine_binary,
-                                                             &bridge.out_fd);
+                                                             &bridge.out_fd, &bridge.err_fd);
                     if (bridge.pid > 0) {
                         bridge.pipe = std::move(instance.pipe);
                         bridges.push_back(std::move(bridge));
@@ -434,10 +510,17 @@ int main(int argc, char** argv) {
                     game_axes = game != nullptr ? game->axes : tobii::games::kAllAxes;
                     gaze_recorded = false;
                     licence_recorded = false;
-                    tobii::eventlog::Record("Game " + game_label + " started");
+                    bridge_wine = prefix.wine_binary;
+                    bridge_death_said.clear();
+                    bridge_death_how.clear();
+                    if (!start_recorded) {
+                        start_recorded = true;
+                        tobii::eventlog::Record("Game " + game_label + " started");
+                    }
                 }
                 break;
             }
+            if (!game_running) reset_failures();
         }
 
         if (!bridges.empty()) {
@@ -446,21 +529,30 @@ int main(int argc, char** argv) {
                 char said[256];
                 const ssize_t n = ::read(bridge.out_fd, said, sizeof(said));
                 if (n > 0) {
+                    KeepTail(bridge.out_said, said, static_cast<std::size_t>(n));
                     const std::string text(said, static_cast<std::size_t>(n));
-                    if (text.find("subscribed") != std::string::npos)
+                    if (text.find("subscribed") != std::string::npos) {
+                        game_connected = true;
                         tobii::eventlog::Record("Game " + game_label + " subscribed to " +
                                                 bridge.pipe);
+                    }
                     if (text.find("licence") != std::string::npos) record_licence();
                 } else if (n == 0 || (n < 0 && errno != EAGAIN && errno != EINTR)) {
                     ::close(bridge.out_fd);
                     bridge.out_fd = -1;
                 }
             }
+            for (auto& bridge : bridges) DrainWineSaid(bridge);
 
             for (std::size_t i = bridges.size(); i-- > 0;) {
                 int status = 0;
                 if (::waitpid(bridges[i].pid, &status, WNOHANG) == bridges[i].pid) {
-                    if (bridges[i].out_fd >= 0) ::close(bridges[i].out_fd);
+                    const std::string said = WhyItDied(bridges[i]);
+                    if (bridge_death_how.empty() || (bridge_death_said.empty() && !said.empty())) {
+                        bridge_death_said = said;
+                        bridge_death_how = HowItEnded(status);
+                    }
+                    CloseBridgeFds(bridges[i]);
                     bridges.erase(bridges.begin() + static_cast<std::ptrdiff_t>(i));
                 }
             }
@@ -468,12 +560,17 @@ int main(int argc, char** argv) {
                 const bool worked = (bridge_up_since_s > 0.0 && now - bridge_up_since_s > 30.0) ||
                                     !GameStillRunning(catalogue, judge);
                 if (worked) {
-                    bridge_failures = 0;
-                    bridge_death_recorded = false;
+                    reset_failures();
                 } else if (!bridge_death_recorded) {
                     bridge_death_recorded = true;
+                    std::string why = " (wine " + bridge_wine + ", " +
+                                      (bridge_death_how.empty() ? std::string("no exit status")
+                                                                : bridge_death_how);
+                    why += bridge_death_said.empty() ? ", and Wine said nothing)"
+                                                     : ": " + bridge_death_said + ")";
                     tobii::eventlog::Record("Game " + game_label + ": the pipe servers exited "
-                                            "straight away, so the game gets no head pose");
+                                            "straight away, so the game gets no head pose" +
+                                            why);
                 }
                 ++bridge_failures;
                 last_prefix_scan_s = now + std::min(30.0, 2.0 * bridge_failures);
@@ -488,6 +585,7 @@ int main(int argc, char** argv) {
                     bridge_prefix.clear();
                     bridge_up_since_s = 0.0;
                     game_running = false;
+                    reset_failures();
                     game_axes = tobii::games::kAllAxes;
                 }
             }
@@ -564,6 +662,7 @@ int main(int argc, char** argv) {
             middleware.PublishPresence(subscribed && last_face);
         }
 
+        if (middleware.subscriber_count() > 0) game_connected = true;
         if (middleware.subscriber_count() > 0 && !gaze_recorded) {
             gaze_recorded = true;
             tobii::eventlog::Record("Game " + (game_label.empty() ? std::string("(unknown)")
@@ -573,6 +672,14 @@ int main(int argc, char** argv) {
                                     std::to_string(opt.middleware_port));
         } else if (middleware.subscriber_count() == 0 && bridges.empty()) {
             gaze_recorded = false;
+            game_connected = false;
+        }
+
+        if (daemon_fd >= 0 && subscribed && game_connected != game_connected_sent) {
+            const std::string state = std::string("{\"cmd\":\"game_state\",\"connected\":") +
+                                      (game_connected ? "true" : "false") + "}\n";
+            ::send(daemon_fd, state.data(), state.size(), MSG_NOSIGNAL);
+            game_connected_sent = game_connected;
         }
         if (middleware.TakeLicenceOffered()) record_licence();
 

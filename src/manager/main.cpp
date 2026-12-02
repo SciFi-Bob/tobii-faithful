@@ -21,6 +21,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <array>
 #include <string>
 #include <vector>
@@ -474,8 +475,23 @@ int main(int argc, char** argv) {
                        [&] { calibration.StartGaze(true); });
             ImGui::EndDisabled();
             ImGui::EndDisabled();
-            if (snapshot.game) {
+            if (snapshot.game && snapshot.game_connected) {
                 ImGui::TextDisabled("A game is using the tracker. Close it to calibrate.");
+            } else if (snapshot.game) {
+                static const std::string log_path = [] {
+                    std::string path = tobii::eventlog::DefaultPath();
+                    const char* home = std::getenv("HOME");
+                    if (home != nullptr && *home != '\0' && path.rfind(home, 0) == 0 &&
+                        path.size() > std::strlen(home) && path[std::strlen(home)] == '/') {
+                        path = "~" + path.substr(std::strlen(home));
+                    }
+                    return path;
+                }();
+                ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+                ImGui::TextWrapped("A game is running but has not connected to the tracker yet. "
+                                   "If it never does, the reason is in %s. "
+                                   "Close it to calibrate.", log_path.c_str());
+                ImGui::PopStyleColor();
             } else if (!screen_selected) {
                 ImGui::TextDisabled("Choose the screen the tracker sits under to calibrate.");
             }
