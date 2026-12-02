@@ -49,6 +49,7 @@ public:
     bool TakeLicenceOffered();
 
     const std::string& error() const { return error_; }
+    bool address_in_use() const { return address_in_use_; }
 
 private:
     struct Client;
@@ -59,6 +60,7 @@ private:
 
     int listen_fd_ = -1;
     std::string error_;
+    bool address_in_use_ = false;
     std::vector<std::pair<std::uint32_t, std::vector<std::uint8_t>>> overrides_;
     std::vector<Client>* clients_ = nullptr;
     double start_s_ = 0.0;

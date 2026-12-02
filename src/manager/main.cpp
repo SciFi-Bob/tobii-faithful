@@ -1,3 +1,4 @@
+#include "tobii/not_root.hpp"
 #include "tobii/ipc/protocol.hpp"
 #include "tobii/manager/client.hpp"
 #include "tobii/about.hpp"
@@ -90,6 +91,7 @@ void DoneButton(const char* label, ImVec2 size, bool done, OnClick&& on_click) {
 }
 
 int main(int argc, char** argv) {
+    if (tobii::RefuseRoot("tobii-manager")) return tobii::kRefusedRootExit;
     std::string socket_path = tobii::ipc::DefaultSocketPath();
     std::string start_routine;
     bool about_only = false;

@@ -17,6 +17,15 @@ as I possibly can.
 
 ### Note:  You will need to connect your tracker to the Windows software at least once in its life to install the firmware!
 
+### Warning: OBS Studio and port 4455
+
+Games talk to the tracker over local port **4455**, and they cannot be told to use another one.
+**OBS Studio's WebSocket server uses port 4455 by default**, so with it switched on, OBS takes the
+port and games get no tracking. If you use OBS, open **Tools → WebSocket Server Settings** and
+either untick *Enable WebSocket server* or change its port (to 4456, for example); tracking
+starts by itself once the port is free. Anything else that uses port 4455 causes the same problem; the event log
+(`~/.local/state/tobii-faithful/events.log`) names the program that has it.
+
 Download the package for your distribution from the latest release and install it.
 Fedora:
 

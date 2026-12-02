@@ -1,9 +1,11 @@
+#include "tobii/not_root.hpp"
 #include "tobii/adapter/translate.hpp"
 #include "tobii/ipc/protocol.hpp"
 #include "tobii/paths.hpp"
 #include "tobii/calibration/profile.hpp"
 #include "tobii/eventlog.hpp"
 #include "tobii/games/catalogue.hpp"
+#include "tobii/middleware/port_holder.hpp"
 #include "tobii/middleware/server.hpp"
 #include "tobii/wine/prefix.hpp"
 
@@ -37,6 +39,8 @@ double NowSeconds() {
 }
 
 constexpr double kSerialWaitS = 2.0;
+
+constexpr double kPortRetryS = 5.0;
 
 struct Options {
     std::string daemon_socket = tobii::ipc::DefaultSocketPath();
@@ -216,6 +220,7 @@ std::vector<std::uint8_t> HexToBytes(const std::string& hex) {
 }
 
 int main(int argc, char** argv) {
+    if (tobii::RefuseRoot("tobii-adapter")) return tobii::kRefusedRootExit;
     Options opt;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
@@ -273,8 +278,31 @@ int main(int argc, char** argv) {
 
     tobii::middleware::Server middleware;
     if (!middleware.Listen(opt.middleware_host, opt.middleware_port)) {
-        tobii::eventlog::Record("Adapter failed to start: " + middleware.error());
-        return 1;
+        if (!middleware.address_in_use()) {
+            tobii::eventlog::Record("Adapter failed to start: " + middleware.error());
+            return 1;
+        }
+        const std::string where = opt.middleware_host + ":" + std::to_string(opt.middleware_port);
+        const auto holder = tobii::middleware::FindPortHolder(opt.middleware_port);
+        const std::string advice = tobii::middleware::PortHolderAdvice(holder);
+        tobii::eventlog::Record(
+            "Adapter: " + where + ", which games connect to, is in use by " +
+            tobii::middleware::DescribePortHolder(holder) +
+            ", so games get no tracking. " + (advice.empty() ? "" : advice + ". ") +
+            "Waiting for it to be free");
+        double next_try_s = NowSeconds() + kPortRetryS;
+        while (!g_stop) {
+            ::usleep(200 * 1000);
+            if (NowSeconds() < next_try_s) continue;
+            next_try_s = NowSeconds() + kPortRetryS;
+            if (middleware.Listen(opt.middleware_host, opt.middleware_port)) break;
+            if (!middleware.address_in_use()) {
+                tobii::eventlog::Record("Adapter failed to start: " + middleware.error());
+                return 1;
+            }
+        }
+        if (g_stop) return 0;
+        tobii::eventlog::Record("Adapter: " + where + " is free now, so games get tracking");
     }
 
     tobii::games::Catalogue catalogue;

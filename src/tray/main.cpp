@@ -1,3 +1,4 @@
+#include "tobii/not_root.hpp"
 #include "tobii/about.hpp"
 #include "tobii/eventlog.hpp"
 #include "tobii/games/catalogue.hpp"
@@ -410,6 +411,7 @@ const sd_bus_vtable kItemVtable[] = {
 }
 
 int main(int argc, char** argv) {
+    if (tobii::RefuseRoot("tobii-tray")) return tobii::kRefusedRootExit;
     g_state.socket_path = tobii::ipc::DefaultSocketPath();
     const std::string here = tobii::paths::ExecutableDir();
     g_state.manager_path = tobii::paths::FirstExisting(

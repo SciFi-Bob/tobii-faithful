@@ -80,23 +80,31 @@ if [ $1 -eq 1 ]; then
 fi
 
 %posttrans
+first_install=0
 if [ -e /run/tobii-faithful/first-install ]; then
     rm -rf /run/tobii-faithful
-    for uid in $(loginctl list-users --no-legend 2>/dev/null | awk '{print $1}'); do
-        user="$(id -nu "$uid" 2>/dev/null)" || continue
-        systemctl is-active --quiet "user@$uid.service" || continue
-        systemctl --user --machine="$user@" daemon-reload >/dev/null 2>&1 || continue
-        systemctl --user --machine="$user@" start tobiid.service tobii-adapter.service >/dev/null 2>&1 || :
-        if systemctl --user --machine="$user@" show-environment 2>/dev/null \
-                | grep -qE '^(WAYLAND_DISPLAY|DISPLAY)='; then
-            systemd-run --user --machine="$user@" --quiet --collect \
-                --unit=tobii-tray-first-start \
-                --property=PartOf=graphical-session.target \
-                --property=After=graphical-session.target \
-                %{_bindir}/tobii-tray >/dev/null 2>&1 || :
-        fi
-    done
+    first_install=1
 fi
+uid_min="$(awk '$1 == "UID_MIN" {print $2}' /etc/login.defs 2>/dev/null)"
+for uid in $(loginctl list-users --no-legend 2>/dev/null | awk '{print $1}'); do
+    user="$(id -nu "$uid" 2>/dev/null)" || continue
+    systemctl is-active --quiet "user@$uid.service" || continue
+    if [ "$uid" -lt "${uid_min:-1000}" ] || [ "$uid" -eq 65534 ]; then
+        systemctl --user --machine="$user@" stop tobiid.service tobii-adapter.service >/dev/null 2>&1 || :
+        continue
+    fi
+    [ "$first_install" -eq 1 ] || continue
+    systemctl --user --machine="$user@" daemon-reload >/dev/null 2>&1 || continue
+    systemctl --user --machine="$user@" start tobiid.service tobii-adapter.service >/dev/null 2>&1 || :
+    if systemctl --user --machine="$user@" show-environment 2>/dev/null \
+            | grep -qE '^(WAYLAND_DISPLAY|DISPLAY)='; then
+        systemd-run --user --machine="$user@" --quiet --collect \
+            --unit=tobii-tray-first-start \
+            --property=PartOf=graphical-session.target \
+            --property=After=graphical-session.target \
+            %{_bindir}/tobii-tray >/dev/null 2>&1 || :
+    fi
+done
 
 %preun
 %systemd_user_preun tobiid.service tobii-adapter.service

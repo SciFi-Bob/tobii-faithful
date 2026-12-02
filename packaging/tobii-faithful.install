@@ -5,11 +5,21 @@ _udev_reload() {
     udevadm trigger --subsystem-match=usb --attr-match=idVendor=2104 >/dev/null 2>&1 || :
 }
 
+_is_person() {
+    local min
+    min="$(awk '$1 == "UID_MIN" {print $2}' /etc/login.defs 2>/dev/null)"
+    [ "$1" -ge "${min:-1000}" ] && [ "$1" -ne 65534 ]
+}
+
 _each_session() {
     local uid user
     for uid in $(loginctl list-users --no-legend 2>/dev/null | awk '{print $1}'); do
         user="$(id -nu "$uid" 2>/dev/null)" || continue
         systemctl is-active --quiet "user@$uid.service" || continue
+        if ! _is_person "$uid"; then
+            _stop_in "$user"
+            continue
+        fi
         systemctl --user --machine="$user@" daemon-reload >/dev/null 2>&1 || continue
         "$@" "$user" || :
     done

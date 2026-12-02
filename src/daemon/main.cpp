@@ -1,3 +1,4 @@
+#include "tobii/not_root.hpp"
 #include "tobii/calibration/profile.hpp"
 #include "tobii/daemon/commands.hpp"
 #include "tobii/device/calibration_store.hpp"
@@ -91,6 +92,7 @@ std::string ResolveModels(const std::vector<std::string>& candidates) {
 }
 
 int main(int argc, char** argv) {
+    if (tobii::RefuseRoot("tobiid")) return tobii::kRefusedRootExit;
     Options opt;
     double pipeline_presence_hold = -1.0;
     for (int i = 1; i < argc; ++i) {

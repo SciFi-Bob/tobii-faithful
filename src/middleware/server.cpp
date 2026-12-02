@@ -187,6 +187,7 @@ bool Server::TakeLicenceOffered() {
 
 bool Server::Listen(const std::string& host, std::uint16_t port) {
     Close();
+    address_in_use_ = false;
     listen_fd_ = ::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
     if (listen_fd_ < 0) { error_ = std::string("socket: ") + std::strerror(errno); return false; }
 
@@ -202,6 +203,7 @@ bool Server::Listen(const std::string& host, std::uint16_t port) {
         return false;
     }
     if (::bind(listen_fd_, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0) {
+        address_in_use_ = errno == EADDRINUSE;
         error_ = "bind " + host + ":" + std::to_string(port) + ": " + std::strerror(errno);
         Close();
         return false;
