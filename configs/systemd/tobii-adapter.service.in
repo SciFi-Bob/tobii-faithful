@@ -4,7 +4,6 @@ Documentation=@TOBII_PROJECT_URL@
 Wants=tobiid.service
 After=tobiid.service graphical-session.target
 ConditionUser=!@system
-Requisite=graphical-session.target
 PartOf=graphical-session.target
 
 [Service]

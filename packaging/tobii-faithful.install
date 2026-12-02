@@ -20,6 +20,7 @@ _each_session() {
             _stop_in "$user"
             continue
         fi
+        [ -n "$(loginctl show-user "$uid" -p Display --value 2>/dev/null)" ] || continue
         systemctl --user --machine="$user@" daemon-reload >/dev/null 2>&1 || continue
         "$@" "$user" || :
     done
@@ -40,6 +41,7 @@ _start_in() {
 
 _restart_in() {
     systemctl --user --machine="$1@" try-restart $_units >/dev/null 2>&1 || :
+    systemctl --user --machine="$1@" start $_units >/dev/null 2>&1 || :
 }
 
 _stop_in() {
@@ -59,7 +61,12 @@ post_upgrade() {
 
 pre_remove() {
     systemctl --global disable $_units >/dev/null 2>&1 || :
-    _each_session _stop_in
+    local uid user
+    for uid in $(loginctl list-users --no-legend 2>/dev/null | awk '{print $1}'); do
+        user="$(id -nu "$uid" 2>/dev/null)" || continue
+        systemctl is-active --quiet "user@$uid.service" || continue
+        _stop_in "$user"
+    done
     local p
     for p in tobii-tray tobii-manager tobii-adapter tobiid; do
         pkill -x "$p" >/dev/null 2>&1 || :

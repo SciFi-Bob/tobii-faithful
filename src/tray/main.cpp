@@ -114,6 +114,21 @@ void Systemctl(const char* verb) {
     std::_Exit(127);
 }
 
+void StartServices() {
+    if (::fork() != 0) return;
+    ::setsid();
+    const int null_fd = ::open("/dev/null", O_RDWR);
+    if (null_fd >= 0) {
+        ::dup2(null_fd, STDIN_FILENO);
+        ::dup2(null_fd, STDOUT_FILENO);
+        ::dup2(null_fd, STDERR_FILENO);
+        if (null_fd > STDERR_FILENO) ::close(null_fd);
+    }
+    ::execlp("systemctl", "systemctl", "--user", "--no-block", "start", "tobiid.service",
+             "tobii-adapter.service", nullptr);
+    std::_Exit(127);
+}
+
 void StartDaemon() {
     if (FindDaemon() != 0) return;
     Systemctl("start");
@@ -435,6 +450,9 @@ int main(int argc, char** argv) {
         tobii::eventlog::Record("Tray failed to start: cannot find tobii-manager");
         return 1;
     }
+
+    std::signal(SIGCHLD, SIG_IGN);
+    StartServices();
 
     tobii::manager::SingleInstance instance("tray");
     if (!instance.owner()) {

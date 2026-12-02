@@ -93,9 +93,10 @@ for uid in $(loginctl list-users --no-legend 2>/dev/null | awk '{print $1}'); do
         systemctl --user --machine="$user@" stop tobiid.service tobii-adapter.service >/dev/null 2>&1 || :
         continue
     fi
-    [ "$first_install" -eq 1 ] || continue
+    [ -n "$(loginctl show-user "$uid" -p Display --value 2>/dev/null)" ] || continue
     systemctl --user --machine="$user@" daemon-reload >/dev/null 2>&1 || continue
     systemctl --user --machine="$user@" start tobiid.service tobii-adapter.service >/dev/null 2>&1 || :
+    [ "$first_install" -eq 1 ] || continue
     if systemctl --user --machine="$user@" show-environment 2>/dev/null \
             | grep -qE '^(WAYLAND_DISPLAY|DISPLAY)='; then
         systemd-run --user --machine="$user@" --quiet --collect \

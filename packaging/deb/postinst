@@ -21,6 +21,7 @@ each_session() {
             systemctl --user --machine="$user@" stop $units >/dev/null 2>&1 || :
             continue
         fi
+        [ -n "$(loginctl show-user "$uid" -p Display --value 2>/dev/null)" ] || continue
         systemctl --user --machine="$user@" daemon-reload >/dev/null 2>&1 || continue
         "$@" "$user" || :
     done
@@ -40,6 +41,7 @@ start_in() {
 
 restart_in() {
     systemctl --user --machine="$1@" try-restart $units >/dev/null 2>&1 || :
+    systemctl --user --machine="$1@" start $units >/dev/null 2>&1 || :
 }
 
 case "$1" in
