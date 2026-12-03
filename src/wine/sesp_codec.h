@@ -30,6 +30,19 @@ unsigned char *sesp_make_headpose(uint32_t seq, const struct SespHeadpose *pose,
 
 int sesp_contains_licence(const unsigned char *data, uint32_t len);
 
+#define SESP_MONITOR_ID_MAX 256
+
+struct SespMonitor {
+    char id[SESP_MONITOR_ID_MAX];
+    uint32_t width, height;
+    int primary;
+};
+
+int sesp_monitor_id_from_interface_name(const char *iface, char *out, uint32_t out_len);
+
+int sesp_choose_monitor(const struct SespMonitor *monitors, int count, const char *pnp_id,
+                        uint32_t width, uint32_t height);
+
 #ifdef __cplusplus
 }
 #endif

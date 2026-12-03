@@ -14,9 +14,11 @@
 #include <cerrno>
 #include <chrono>
 #include <csignal>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <glob.h>
 #include <netinet/in.h>
 #include <map>
 #include <poll.h>
@@ -65,6 +67,34 @@ tobii::adapter::DisplayGeometry DetectPrimaryDisplay() {
     while (std::fgets(line, sizeof(line), pipe) != nullptr) output += line;
     ::pclose(pipe);
     return tobii::adapter::ParseXrandr(output);
+}
+
+std::string CalibratedMonitorPnpId(const std::string& connector) {
+    if (connector.empty() || connector.find('/') != std::string::npos) return {};
+    glob_t found{};
+    const std::string pattern = "/sys/class/drm/card*-" + connector + "/edid";
+    if (::glob(pattern.c_str(), 0, nullptr, &found) == 0) {
+        for (std::size_t i = 0; i < found.gl_pathc; ++i) {
+            FILE* f = std::fopen(found.gl_pathv[i], "rb");
+            if (f == nullptr) continue;
+            std::vector<std::uint8_t> edid(256);
+            edid.resize(std::fread(edid.data(), 1, edid.size(), f));
+            std::fclose(f);
+            if (auto id = tobii::adapter::PnpIdFromEdid(edid); !id.empty()) {
+                ::globfree(&found);
+                return id;
+            }
+        }
+    }
+    ::globfree(&found);
+
+    FILE* pipe = ::popen("xrandr --prop 2>/dev/null", "r");
+    if (pipe == nullptr) return {};
+    std::string output;
+    char line[1024];
+    while (std::fgets(line, sizeof(line), pipe) != nullptr) output += line;
+    ::pclose(pipe);
+    return tobii::adapter::PnpIdFromEdid(tobii::adapter::EdidFromXrandrProp(output, connector));
 }
 
 class PrefixJudge {
@@ -311,9 +341,11 @@ int main(int argc, char** argv) {
     PrefixJudge judge;
 
     int display_w = 0, display_h = 0;
+    std::string display_pnp_id;
     {
         tobii::calibration::Profile profile;
         const bool have_profile = profile.Load(opt.profile_path);
+        if (have_profile) display_pnp_id = CalibratedMonitorPnpId(profile.display.monitor_name);
         if (opt.display_override_w > 0) {
             display_w = opt.display_override_w;
             display_h = opt.display_override_h;
@@ -497,11 +529,12 @@ int main(int argc, char** argv) {
                 };
                 if (display_w > 0 && display_h > 0) {
                     sesp_args.insert(sesp_args.end(), {
-                        "--display-name", "\\\\.\\DISPLAY1",
-                        "--display-device-id", "DISPLAY\\DEFAULT_MONITOR\\0000&0000",
                         "--display-width", std::to_string(display_w),
                         "--display-height", std::to_string(display_h),
                     });
+                }
+                if (!display_pnp_id.empty()) {
+                    sesp_args.insert(sesp_args.end(), {"--display-pnp-id", display_pnp_id});
                 }
                 instances.push_back({"\\\\.\\pipe\\streamengineservices", std::move(sesp_args)});
                 instances.push_back({"\\\\.\\pipe\\ETDefaultPIPE", {

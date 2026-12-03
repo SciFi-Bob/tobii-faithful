@@ -1,5 +1,7 @@
 #include "sesp_codec.h"
 
+#include <ctype.h>
+#include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -205,5 +207,70 @@ int sesp_contains_licence(const unsigned char *data, uint32_t len)
         if (k == m)
             return 1;
     }
+    return 0;
+}
+
+int sesp_monitor_id_from_interface_name(const char *iface, char *out, uint32_t out_len)
+{
+    if (!iface || !out || !out_len)
+        return 0;
+    const char *p = iface;
+    if (!strncmp(p, "\\\\?\\", 4))
+        p += 4;
+    const char *end = strstr(p, "#{");
+    const size_t len = end ? (size_t)(end - p) : strlen(p);
+    if (!len || len >= out_len)
+        return 0;
+    for (size_t i = 0; i < len; ++i) {
+        const char c = p[i];
+        out[i] = c == '#' ? '\\' : (char)toupper((unsigned char)c);
+    }
+    out[len] = '\0';
+    return 1;
+}
+
+static int monitor_has_pnp_id(const char *id, const char *pnp_id)
+{
+    char want[32];
+    size_t n = strlen(pnp_id);
+    if (n + 3 > sizeof(want))
+        return 0;
+    want[0] = '\\';
+    for (size_t i = 0; i < n; ++i)
+        want[1 + i] = (char)toupper((unsigned char)pnp_id[i]);
+    want[n + 1] = '\\';
+    want[n + 2] = '\0';
+    return strstr(id, want) != NULL;
+}
+
+int sesp_choose_monitor(const struct SespMonitor *monitors, int count, const char *pnp_id,
+                        uint32_t width, uint32_t height)
+{
+    if (!monitors || count <= 0)
+        return -1;
+
+    if (pnp_id && pnp_id[0]) {
+        for (int i = 0; i < count; ++i)
+            if (monitor_has_pnp_id(monitors[i].id, pnp_id))
+                return i;
+    }
+
+    if (width && height) {
+        int sized = -1;
+        for (int i = 0; i < count; ++i) {
+            if (monitors[i].width != width || monitors[i].height != height)
+                continue;
+            if (monitors[i].primary)
+                return i;
+            if (sized < 0)
+                sized = i;
+        }
+        if (sized >= 0)
+            return sized;
+    }
+
+    for (int i = 0; i < count; ++i)
+        if (monitors[i].primary)
+            return i;
     return 0;
 }

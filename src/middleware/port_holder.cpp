@@ -1,5 +1,6 @@
 #include "tobii/middleware/port_holder.hpp"
 
+#include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -140,6 +141,56 @@ PortHolder FindPortHolder(std::uint16_t port) {
     }
     if (holder.pid != 0) holder.program = Comm(holder.pid);
     return holder;
+}
+
+bool ObsConfigWantsPort(const std::string& config_json, std::uint16_t port) {
+    const auto value_of = [&](const char* key) -> std::string {
+        const std::string needle = std::string("\"") + key + "\"";
+        std::size_t at = config_json.find(needle);
+        if (at == std::string::npos) return {};
+        at = config_json.find(':', at + needle.size());
+        if (at == std::string::npos) return {};
+        ++at;
+        while (at < config_json.size() && std::isspace(static_cast<unsigned char>(config_json[at]))) ++at;
+        std::size_t end = at;
+        while (end < config_json.size() && std::isalnum(static_cast<unsigned char>(config_json[end]))) ++end;
+        return config_json.substr(at, end - at);
+    };
+    if (value_of("server_enabled") != "true") return false;
+    const std::string configured = value_of("server_port");
+    const long obs_port = configured.empty() ? 4455 : std::strtol(configured.c_str(), nullptr, 10);
+    return obs_port == port;
+}
+
+GamePortCheck CheckGamePort(std::uint16_t port) {
+    GamePortCheck check;
+    check.holder = FindPortHolder(port);
+    if (!check.holder.found) {
+        check.state = GamePort::kFree;
+    } else if (check.holder.uid == ::getuid() && check.holder.program == "tobii-adapter") {
+        check.state = GamePort::kOurs;
+    } else {
+        check.state = GamePort::kTaken;
+    }
+
+    std::string config_home;
+    if (const char* xdg = std::getenv("XDG_CONFIG_HOME"); xdg != nullptr && *xdg != '\0') {
+        config_home = xdg;
+    } else if (const char* home = std::getenv("HOME"); home != nullptr && *home != '\0') {
+        config_home = std::string(home) + "/.config";
+    }
+    std::vector<std::string> configs;
+    if (!config_home.empty()) {
+        configs.push_back(config_home + "/obs-studio/plugin_config/obs-websocket/config.json");
+    }
+    if (const char* home = std::getenv("HOME"); home != nullptr && *home != '\0') {
+        configs.push_back(std::string(home) + "/.var/app/com.obsproject.Studio/config/"
+                                               "obs-studio/plugin_config/obs-websocket/config.json");
+    }
+    for (const auto& config : configs) {
+        if (ObsConfigWantsPort(ReadSmallFile(config), port)) check.obs_wants_port = true;
+    }
+    return check;
 }
 
 std::string PortHolderAdvice(const PortHolder& holder) {

@@ -2,6 +2,7 @@
 
 #include "tobii/games/catalogue.hpp"
 
+#include <cctype>
 #include <cstdio>
 #include <cstdlib>
 
@@ -150,6 +151,55 @@ DisplayGeometry ParseXrandr(const std::string& output) {
         }
     }
     return out;
+}
+
+std::string PnpIdFromEdid(const std::vector<std::uint8_t>& edid) {
+    static const std::uint8_t kHeader[8] = {0x00, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x00};
+    if (edid.size() < 12) return {};
+    for (int i = 0; i < 8; ++i)
+        if (edid[static_cast<std::size_t>(i)] != kHeader[i]) return {};
+    const unsigned maker = (static_cast<unsigned>(edid[8]) << 8) | edid[9];
+    std::string id;
+    for (const int shift : {10, 5, 0}) {
+        const unsigned letter = (maker >> shift) & 0x1f;
+        if (letter < 1 || letter > 26) return {};
+        id += static_cast<char>('A' + letter - 1);
+    }
+    const unsigned product = edid[10] | (static_cast<unsigned>(edid[11]) << 8);
+    char hex[8];
+    std::snprintf(hex, sizeof(hex), "%04X", product);
+    return id + hex;
+}
+
+std::vector<std::uint8_t> EdidFromXrandrProp(const std::string& output, const std::string& name) {
+    std::vector<std::uint8_t> edid;
+    if (name.empty()) return edid;
+    bool in_output = false, in_edid = false;
+    std::size_t at = 0;
+    while (at < output.size()) {
+        const std::size_t end = output.find('\n', at);
+        const std::string text = output.substr(at, end == std::string::npos ? end : end - at);
+        at = end == std::string::npos ? output.size() : end + 1;
+
+        if (!text.empty() && !std::isspace(static_cast<unsigned char>(text[0]))) {
+            if (in_output) break;
+            in_output = text.compare(0, name.size() + 1, name + " ") == 0;
+            continue;
+        }
+        if (!in_output) continue;
+
+        std::size_t first = text.find_first_not_of(" \t");
+        if (first == std::string::npos) continue;
+        if (!in_edid) {
+            in_edid = text.compare(first, 5, "EDID:") == 0;
+            continue;
+        }
+        const std::string hex = text.substr(first);
+        if (hex.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos) break;
+        for (std::size_t i = 0; i + 1 < hex.size(); i += 2)
+            edid.push_back(static_cast<std::uint8_t>(std::strtoul(hex.substr(i, 2).c_str(), nullptr, 16)));
+    }
+    return edid;
 }
 
 }

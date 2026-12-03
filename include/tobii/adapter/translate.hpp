@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace tobii::adapter {
 
@@ -34,5 +35,9 @@ struct DisplayGeometry {
 };
 
 DisplayGeometry ParseXrandr(const std::string& output);
+
+std::string PnpIdFromEdid(const std::vector<std::uint8_t>& edid);
+
+std::vector<std::uint8_t> EdidFromXrandrProp(const std::string& output, const std::string& name);
 
 }

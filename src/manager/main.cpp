@@ -7,6 +7,8 @@
 #include "tobii/manager/axis_convention.hpp"
 #include "tobii/manager/calibration_ui.hpp"
 #include "tobii/manager/head_view.hpp"
+#include "tobii/manager/port_watch.hpp"
+#include "tobii/middleware/server.hpp"
 #include "tobii/manager/pose_easing.hpp"
 #include "tobii/manager/single_instance.hpp"
 #include "tobii/tray/eye_icon.hpp"
@@ -199,6 +201,7 @@ int main(int argc, char** argv) {
 
     bool holding_device = true;
     tobii::manager::PoseEasing easing;
+    tobii::manager::PortWatch port_watch(tobii::middleware::kDefaultMiddlewarePort);
     while (glfwWindowShouldClose(window) == GLFW_FALSE) {
         glfwPollEvents();
 
@@ -337,6 +340,37 @@ int main(int argc, char** argv) {
         } else if (!snapshot.error.empty()) {
             ImGui::TextColored({1.0f, 0.5f, 0.5f, 1.0f}, "Error: %s", snapshot.error.c_str());
             ImGui::Separator();
+        }
+
+        if (const auto port = port_watch.Latest(); port.has_value()) {
+            using tobii::middleware::GamePort;
+            const ImVec4 red{1.0f, 0.45f, 0.45f, 1.0f};
+            const ImVec4 amber{1.0f, 0.75f, 0.3f, 1.0f};
+            std::string line;
+            ImVec4 colour = amber;
+            if (port->state == GamePort::kTaken) {
+                colour = red;
+                const std::string advice = tobii::middleware::PortHolderAdvice(port->holder);
+                line = "Games get no tracking: port 4455, which games connect to, is taken by " +
+                       tobii::middleware::DescribePortHolder(port->holder) + ". " +
+                       (advice.empty() ? std::string("Close it or move it to another port - "
+                                                     "games can only use 4455.")
+                                       : advice + ".");
+            } else if (port->state == GamePort::kFree && port_watch.FreeTwice()) {
+                line = "Games get no tracking: the game adapter (tobii-adapter) is not running. "
+                       "Opening Faithful Tobii from the menu starts it.";
+            } else if (port->state == GamePort::kOurs && port->obs_wants_port) {
+                line = "OBS Studio is set to use port 4455, which games need, for its WebSocket "
+                       "server. Whichever starts first gets it, so if OBS starts before the "
+                       "tracker, games get no tracking. In OBS, open Tools > WebSocket Server "
+                       "Settings and change its port (to 4456, for example).";
+            }
+            if (!line.empty()) {
+                ImGui::PushStyleColor(ImGuiCol_Text, colour);
+                ImGui::TextWrapped("%s", line.c_str());
+                ImGui::PopStyleColor();
+                ImGui::Separator();
+            }
         }
 
         tobii::manager::HeadViewState head;

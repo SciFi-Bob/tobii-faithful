@@ -22,6 +22,7 @@ static int sesp_auto_reply = 0;
 static uint8_t sesp_auto_reply_type = 4;
 static char display_name_override[128];
 static char display_device_id_override[256];
+static char display_pnp_id[32];
 static char device_serial_override[128];
 static uint32_t display_width_override = 0;
 static uint32_t display_height_override = 0;
@@ -460,29 +461,46 @@ static void choose_display_device_id_substring(char *out, size_t out_len)
         return;
     }
 
+    struct SespMonitor monitors[16];
+    int count = 0;
     DISPLAY_DEVICEA adapter;
     DISPLAY_DEVICEA monitor;
-    for (DWORD adapter_index = 0; ; ++adapter_index) {
+    for (DWORD adapter_index = 0; count < 16; ++adapter_index) {
         memset(&adapter, 0, sizeof(adapter));
         adapter.cb = sizeof(adapter);
         if (!EnumDisplayDevicesA(NULL, adapter_index, &adapter, 0))
             break;
 
-        for (DWORD monitor_index = 0; ; ++monitor_index) {
+        for (DWORD monitor_index = 0; count < 16; ++monitor_index) {
             memset(&monitor, 0, sizeof(monitor));
             monitor.cb = sizeof(monitor);
-            if (!EnumDisplayDevicesA(adapter.DeviceName, monitor_index, &monitor, 0))
+            if (!EnumDisplayDevicesA(adapter.DeviceName, monitor_index, &monitor,
+                                     EDD_GET_DEVICE_INTERFACE_NAME))
                 break;
-            if (!monitor.DeviceID[0])
+            struct SespMonitor *m = &monitors[count];
+            memset(m, 0, sizeof(*m));
+            if (!sesp_monitor_id_from_interface_name(monitor.DeviceID, m->id, sizeof(m->id)))
                 continue;
-
-            snprintf(out, out_len, "%s", monitor.DeviceID);
-            normalize_display_device_id(out);
-            return;
+            DEVMODEA mode;
+            memset(&mode, 0, sizeof(mode));
+            mode.dmSize = sizeof(mode);
+            if (EnumDisplaySettingsA(adapter.DeviceName, ENUM_CURRENT_SETTINGS, &mode)) {
+                m->width = mode.dmPelsWidth;
+                m->height = mode.dmPelsHeight;
+            }
+            m->primary = (adapter.StateFlags & DISPLAY_DEVICE_PRIMARY_DEVICE) != 0;
+            ++count;
         }
     }
 
-    snprintf(out, out_len, "DISPLAY\\DEFAULT_MONITOR");
+    const int chosen = sesp_choose_monitor(monitors, count, display_pnp_id,
+                                           display_width_override, display_height_override);
+    if (chosen >= 0) {
+        snprintf(out, out_len, "%s", monitors[chosen].id);
+        return;
+    }
+
+    snprintf(out, out_len, "DISPLAY\\DEFAULT_MONITOR\\0000&0000");
 }
 
 static unsigned char *make_sesp_display_info_response(uint32_t seq, DWORD *out_len)
@@ -1045,6 +1063,8 @@ int main(int argc, char **argv)
             snprintf(display_name_override, sizeof(display_name_override), "%s", argv[++i]);
         else if (!strcmp(argv[i], "--display-device-id") && i + 1 < argc)
             snprintf(display_device_id_override, sizeof(display_device_id_override), "%s", argv[++i]);
+        else if (!strcmp(argv[i], "--display-pnp-id") && i + 1 < argc)
+            snprintf(display_pnp_id, sizeof(display_pnp_id), "%s", argv[++i]);
         else if (!strcmp(argv[i], "--device-serial") && i + 1 < argc)
             snprintf(device_serial_override, sizeof(device_serial_override), "%s", argv[++i]);
         else if (!strcmp(argv[i], "--display-width") && i + 1 < argc)
